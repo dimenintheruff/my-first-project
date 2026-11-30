@@ -1,0 +1,652 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>SwipeHire Demo</title>
+  <style>
+    /* ---------- Colors and basics ---------- */
+    :root {
+      --bg: #fdf6f0;          /* soft peach page background */
+      --card: #ffffff;
+      --text: #2d2a32;
+      --muted: #7a7480;
+      --pass: #ff7a7a;        /* soft coral for "pass" */
+      --like: #3fbf94;        /* soft green for "like" */
+      --accent: #8c7ae6;      /* soft purple for highlights */
+      --pending: #f5b84b;     /* warm yellow for "waiting" */
+      --shadow: 0 10px 30px rgba(45, 42, 50, 0.12);
+      --radius: 22px;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      line-height: 1.5;
+    }
+
+    .app {
+      max-width: 440px;
+      margin: 0 auto;
+      padding: 20px 16px 32px;
+    }
+
+    header { text-align: center; }
+    header h1 { margin: 0; font-size: 1.8rem; }
+    header h1 span { color: var(--pass); }
+    header p { margin: 2px 0 0; color: var(--muted); }
+
+    /* ---------- Counter row ---------- */
+    .stats {
+      display: flex;
+      justify-content: space-between;
+      gap: 8px;
+      margin: 18px 0;
+    }
+    .stat {
+      flex: 1;
+      background: var(--card);
+      border-radius: 14px;
+      padding: 8px 4px;
+      text-align: center;
+      box-shadow: 0 2px 8px rgba(45, 42, 50, 0.06);
+    }
+    .stat strong { display: block; font-size: 1.3rem; }
+    .stat small { color: var(--muted); }
+
+    /* ---------- Card stack ---------- */
+    .deck {
+      position: relative;
+      height: 340px;
+    }
+
+    .card {
+      position: absolute;
+      inset: 0;
+      background: var(--card);
+      border-radius: var(--radius);
+      box-shadow: var(--shadow);
+      padding: 24px;
+      display: flex;
+      flex-direction: column;
+      user-select: none;
+      /* Let the page scroll up/down, but give us horizontal drags. */
+      touch-action: pan-y;
+      transition: transform 0.35s ease, opacity 0.35s ease;
+    }
+
+    /* The card waiting behind the top card looks slightly smaller. */
+    .card.behind {
+      transform: scale(0.94) translateY(14px);
+      opacity: 0.7;
+    }
+
+    /* While dragging, the card follows the finger with no delay. */
+    .card.dragging { transition: none; cursor: grabbing; }
+
+    /* Fly-away animations when a decision is made. */
+    .card.fly-left  { transform: translateX(-140%) rotate(-25deg); opacity: 0; }
+    .card.fly-right { transform: translateX(140%) rotate(25deg); opacity: 0; }
+
+    .logo {
+      width: 56px;
+      height: 56px;
+      border-radius: 16px;
+      display: grid;
+      place-items: center;
+      font-size: 1.6rem;
+      font-weight: 700;
+      color: white;
+      margin-bottom: 14px;
+    }
+    .card h2 { margin: 0; font-size: 1.4rem; }
+    .company { margin: 2px 0 12px; color: var(--muted); font-weight: 600; }
+
+    .tags { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+    .tag {
+      background: #f3f0fb;
+      color: #5b4bb7;
+      border-radius: 999px;
+      padding: 4px 12px;
+      font-size: 0.85rem;
+    }
+    .tag.remote { background: #e3f6ef; color: #23845f; }
+
+    .desc { margin: 0; color: var(--text); }
+
+    /* "LIKE" / "NOPE" stamps that fade in while swiping. */
+    .stamp {
+      position: absolute;
+      top: 22px;
+      padding: 4px 12px;
+      border: 3px solid;
+      border-radius: 10px;
+      font-weight: 800;
+      font-size: 1.2rem;
+      opacity: 0;
+      pointer-events: none;
+    }
+    .stamp.like { right: 22px; color: var(--like); transform: rotate(12deg); }
+    .stamp.nope { left: 22px;  color: var(--pass); transform: rotate(-12deg); }
+
+    /* "All caught up" screen shown inside the deck area. */
+    .done {
+      position: absolute;
+      inset: 0;
+      border-radius: var(--radius);
+      border: 2px dashed #e2d8cf;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      padding: 24px;
+    }
+    .done .big { font-size: 3rem; }
+    .done h2 { margin: 8px 0 4px; }
+    .done p { margin: 0 0 16px; color: var(--muted); }
+
+    /* ---------- Buttons ---------- */
+    .actions {
+      display: flex;
+      justify-content: center;
+      gap: 28px;
+      margin: 22px 0 6px;
+    }
+    .round {
+      width: 68px;
+      height: 68px;
+      border-radius: 50%;
+      border: none;
+      background: var(--card);
+      box-shadow: var(--shadow);
+      font-size: 1.8rem;
+      cursor: pointer;
+      transition: transform 0.15s ease;
+    }
+    .round:hover { transform: scale(1.08); }
+    .round:active { transform: scale(0.95); }
+    .round:disabled { opacity: 0.4; cursor: default; transform: none; }
+    .round.pass { color: var(--pass); }
+    .round.like { color: var(--like); }
+
+    .hint { text-align: center; color: var(--muted); font-size: 0.85rem; margin: 0; }
+
+    .btn {
+      border: none;
+      border-radius: 999px;
+      padding: 12px 26px;
+      font-size: 1rem;
+      font-weight: 600;
+      color: white;
+      background: var(--accent);
+      cursor: pointer;
+    }
+
+    /* ---------- Pending and Matches lists ---------- */
+    .lists { margin-top: 26px; display: grid; gap: 16px; }
+    .panel {
+      background: var(--card);
+      border-radius: 18px;
+      padding: 16px;
+      box-shadow: 0 2px 8px rgba(45, 42, 50, 0.06);
+    }
+    .panel h3 { margin: 0 0 8px; font-size: 1rem; }
+    .panel ul { list-style: none; margin: 0; padding: 0; }
+    .panel li {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 8px 0;
+      border-top: 1px solid #f1ebe5;
+    }
+    .panel li:first-child { border-top: none; }
+    .panel .empty { color: var(--muted); font-size: 0.9rem; }
+    .dot { width: 10px; height: 10px; border-radius: 50%; flex-shrink: 0; }
+    .dot.waiting { background: var(--pending); animation: pulse 1s infinite alternate; }
+    .dot.matched { background: var(--like); }
+    .li-text small { display: block; color: var(--muted); }
+
+    @keyframes pulse { from { opacity: 0.3; } to { opacity: 1; } }
+
+    /* ---------- "It's a match!" overlay ---------- */
+    .overlay {
+      position: fixed;
+      inset: 0;
+      background: rgba(140, 122, 230, 0.92);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.3s ease;
+      z-index: 10;
+    }
+    .overlay.show { opacity: 1; pointer-events: auto; }
+    .match-box {
+      background: var(--card);
+      border-radius: var(--radius);
+      padding: 28px 24px;
+      text-align: center;
+      max-width: 360px;
+      width: 100%;
+      transform: scale(0.8);
+      transition: transform 0.3s ease;
+    }
+    .overlay.show .match-box { transform: scale(1); }
+    .match-box .big { font-size: 3rem; }
+    .match-box h2 { margin: 6px 0; color: var(--accent); font-size: 1.8rem; }
+    .match-box p { margin: 6px 0; }
+    .match-box .when {
+      background: #f3f0fb;
+      border-radius: 12px;
+      padding: 10px;
+      margin: 14px 0 20px;
+      font-weight: 600;
+    }
+
+    /* ---------- Small toast message (e.g. "Employer passed") ---------- */
+    .toast {
+      position: fixed;
+      left: 50%;
+      bottom: 24px;
+      transform: translate(-50%, 120px);
+      background: var(--text);
+      color: white;
+      padding: 10px 18px;
+      border-radius: 999px;
+      font-size: 0.9rem;
+      max-width: calc(100% - 32px);
+      text-align: center;
+      transition: transform 0.3s ease;
+      z-index: 5;
+    }
+    .toast.show { transform: translate(-50%, 0); }
+
+    footer {
+      margin-top: 26px;
+      text-align: center;
+      color: var(--muted);
+      font-size: 0.8rem;
+    }
+
+    /* Respect people who prefer less motion. */
+    @media (prefers-reduced-motion: reduce) {
+      * { transition: none !important; animation: none !important; }
+    }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <header>
+      <h1>Swipe<span>Hire</span></h1>
+      <p>Swipe right on your next job</p>
+    </header>
+
+    <!-- Counter: liked / matched / cards left -->
+    <section class="stats">
+      <div class="stat"><strong id="likedCount">0</strong><small>Liked</small></div>
+      <div class="stat"><strong id="matchCount">0</strong><small>Matched</small></div>
+      <div class="stat"><strong id="leftCount">10</strong><small>Cards left</small></div>
+    </section>
+
+    <!-- Cards are drawn in here by JavaScript -->
+    <section class="deck" id="deck"></section>
+
+    <div class="actions">
+      <button class="round pass" id="passBtn" aria-label="Pass">✕</button>
+      <button class="round like" id="likeBtn" aria-label="Like">♥</button>
+    </div>
+    <p class="hint">Tip: use ← and → keys, or swipe the card</p>
+
+    <section class="lists">
+      <div class="panel">
+        <h3>⏳ Pending</h3>
+        <ul id="pendingList"></ul>
+      </div>
+      <div class="panel">
+        <h3>🎉 Matches</h3>
+        <ul id="matchList"></ul>
+      </div>
+    </section>
+
+    <footer>
+      This is a demo. All jobs, companies and interviews are fictional.
+    </footer>
+  </div>
+
+  <!-- "It's a match!" screen, hidden until needed -->
+  <div class="overlay" id="matchOverlay" role="dialog" aria-modal="true" aria-labelledby="matchTitle">
+    <div class="match-box">
+      <div class="big">🎉</div>
+      <h2 id="matchTitle">It's a match!</h2>
+      <p><strong id="matchCompany"></strong> liked you back for</p>
+      <p id="matchJob"></p>
+      <div class="when">Interview: <span id="matchTime"></span></div>
+      <button class="btn" id="matchClose">Keep swiping</button>
+    </div>
+  </div>
+
+  <div class="toast" id="toast"></div>
+
+  <script>
+    // ---------- Fake job data ----------
+    const JOBS = [
+      { title: "Frontend Developer", company: "Pixel Pancake Co.", location: "Remote", pay: "$85k – $105k", color: "#ff9a8b",
+        desc: "Build cheerful web pages for a breakfast-themed design studio. Bonus points if you love CSS animations." },
+      { title: "Data Analyst", company: "Cloudberry Analytics", location: "Austin, TX", pay: "$70k – $88k", color: "#8c7ae6",
+        desc: "Turn messy spreadsheets into clear charts. You'll work with a small, friendly team of number nerds." },
+      { title: "UX Designer", company: "Moonbeam Labs", location: "Remote", pay: "$90k – $115k", color: "#5bc0be",
+        desc: "Design apps that help people sleep better. You'll run user interviews and sketch lots of prototypes." },
+      { title: "Customer Success Lead", company: "Tidy Otter Software", location: "Denver, CO", pay: "$60k – $75k", color: "#f5b84b",
+        desc: "Help small businesses get the most out of our cleaning-schedule app. Patience and kindness required." },
+      { title: "Backend Engineer", company: "Quantum Waffle Inc.", location: "Remote", pay: "$110k – $140k", color: "#3fbf94",
+        desc: "Keep our servers fast and happy. You'll write APIs and occasionally debate the best waffle toppings." },
+      { title: "Marketing Coordinator", company: "Sunny Llama Media", location: "Portland, OR", pay: "$52k – $64k", color: "#ff7a7a",
+        desc: "Plan social posts and small events for a fun lifestyle brand. Creative ideas are very welcome." },
+      { title: "Mobile Developer", company: "Bubbletea Byte", location: "Seattle, WA", pay: "$100k – $125k", color: "#a29bfe",
+        desc: "Build our iPhone and Android apps for ordering drinks. You'll ship small features every week." },
+      { title: "Technical Writer", company: "Inkwell Robotics", location: "Remote", pay: "$65k – $82k", color: "#74b9ff",
+        desc: "Explain how our friendly robots work in simple, clear words. Great for curious, patient writers." },
+      { title: "Product Manager", company: "Maple & Moss", location: "Chicago, IL", pay: "$95k – $120k", color: "#55a87a",
+        desc: "Guide a gardening app from idea to launch. You'll talk to users and keep the team focused." },
+      { title: "QA Tester", company: "Glitter Gopher Games", location: "Remote", pay: "$55k – $70k", color: "#fd79a8",
+        desc: "Play our games and find the bugs before players do. Careful note-taking is your superpower." },
+    ];
+
+    // ---------- App state ----------
+    let index = 0;          // which card is on top
+    let likedCount = 0;
+    let matchCount = 0;
+    let busy = false;       // true while a card is flying away
+    let timers = [];        // employer-reply timers, so Restart can cancel them
+    let matchQueue = [];    // matches waiting to be shown if one is already open
+
+    // ---------- Shortcuts to page elements ----------
+    const $ = (id) => document.getElementById(id);
+    const deck = $("deck");
+
+    // ---------- Drawing the cards ----------
+
+    // Build the HTML for one job card.
+    function cardHTML(job) {
+      const remote = job.location === "Remote";
+      return `
+        <div class="stamp like">LIKE</div>
+        <div class="stamp nope">NOPE</div>
+        <div class="logo" style="background:${job.color}">${job.company[0]}</div>
+        <h2>${job.title}</h2>
+        <div class="company">${job.company}</div>
+        <div class="tags">
+          <span class="tag ${remote ? "remote" : ""}">📍 ${job.location}</span>
+          <span class="tag">💰 ${job.pay}</span>
+        </div>
+        <p class="desc">${job.desc}</p>`;
+    }
+
+    // Show the top card (and the next one peeking behind it).
+    function renderDeck() {
+      deck.innerHTML = "";
+
+      // Out of cards: show the "all caught up" screen.
+      if (index >= JOBS.length) {
+        deck.innerHTML = `
+          <div class="done">
+            <div class="big">🌟</div>
+            <h2>You're all caught up!</h2>
+            <p>Check back later for more jobs.</p>
+            <button class="btn" id="restartBtn">Restart</button>
+          </div>`;
+        $("restartBtn").addEventListener("click", restart);
+        setButtonsEnabled(false);
+        updateStats();
+        return;
+      }
+
+      // The next card goes in first so it sits underneath.
+      if (index + 1 < JOBS.length) {
+        const back = document.createElement("div");
+        back.className = "card behind";
+        back.innerHTML = cardHTML(JOBS[index + 1]);
+        deck.appendChild(back);
+      }
+
+      const top = document.createElement("div");
+      top.className = "card";
+      top.innerHTML = cardHTML(JOBS[index]);
+      deck.appendChild(top);
+      enableSwipe(top);
+
+      setButtonsEnabled(true);
+      updateStats();
+    }
+
+    function setButtonsEnabled(on) {
+      $("passBtn").disabled = !on;
+      $("likeBtn").disabled = !on;
+    }
+
+    function updateStats() {
+      $("likedCount").textContent = likedCount;
+      $("matchCount").textContent = matchCount;
+      $("leftCount").textContent = JOBS.length - index;
+    }
+
+    // ---------- Making a decision ----------
+
+    // direction is "left" (pass) or "right" (like).
+    function decide(direction) {
+      if (busy || index >= JOBS.length || overlayOpen()) return;
+      busy = true;
+
+      const card = deck.querySelector(".card:not(.behind)");
+      const job = JOBS[index];
+
+      // Animate the card off screen.
+      card.classList.remove("dragging");
+      card.style.transform = "";
+      card.classList.add(direction === "right" ? "fly-right" : "fly-left");
+
+      // Let the card behind grow into place at the same time.
+      const back = deck.querySelector(".card.behind");
+      if (back) back.classList.remove("behind");
+
+      if (direction === "right") like(job);
+
+      // After the animation, move on to the next card.
+      setTimeout(() => {
+        index++;
+        busy = false;
+        renderDeck();
+      }, 350);
+    }
+
+    // Add a liked job to Pending and wait for the "employer" to reply.
+    function like(job) {
+      likedCount++;
+      addToPending(job);
+
+      const delay = 2000 + Math.random() * 3000;   // 2 to 5 seconds
+      const timer = setTimeout(() => {
+        removeFromPending(job);
+        if (Math.random() < 0.5) {
+          matchCount++;
+          addToMatches(job);
+          showMatch(job);
+        } else {
+          showToast(`${job.company} passed this time. Keep going!`);
+        }
+        updateStats();
+      }, delay);
+      timers.push(timer);
+    }
+
+    // ---------- Pending and Matches lists ----------
+
+    function addToPending(job) {
+      const li = document.createElement("li");
+      li.dataset.company = job.company;
+      li.innerHTML = `<span class="dot waiting"></span>
+        <span class="li-text">${job.title}<small>${job.company} · waiting for a reply…</small></span>`;
+      $("pendingList").appendChild(li);
+      refreshEmptyMessages();
+    }
+
+    function removeFromPending(job) {
+      const li = $("pendingList").querySelector(`[data-company="${job.company}"]`);
+      if (li) li.remove();
+      refreshEmptyMessages();
+    }
+
+    function addToMatches(job) {
+      job.interview = makeInterviewTime();
+      const li = document.createElement("li");
+      li.innerHTML = `<span class="dot matched"></span>
+        <span class="li-text">${job.title}<small>${job.company} · ${job.interview}</small></span>`;
+      $("matchList").appendChild(li);
+      refreshEmptyMessages();
+    }
+
+    // Show a friendly message when a list has nothing in it.
+    function refreshEmptyMessages() {
+      for (const [id, text] of [["pendingList", "Jobs you like will wait here."],
+                                ["matchList", "No matches yet. Keep swiping!"]]) {
+        const list = $(id);
+        const empty = list.querySelector(".empty");
+        const hasItems = list.querySelectorAll("li:not(.empty)").length > 0;
+        if (hasItems && empty) empty.remove();
+        if (!hasItems && !empty) list.innerHTML = `<li class="empty">${text}</li>`;
+      }
+    }
+
+    // Pick a random weekday in the next week, between 9:00 and 16:30.
+    function makeInterviewTime() {
+      const d = new Date();
+      d.setDate(d.getDate() + 1 + Math.floor(Math.random() * 7));
+      while (d.getDay() === 0 || d.getDay() === 6) d.setDate(d.getDate() + 1); // skip weekends
+      d.setHours(9 + Math.floor(Math.random() * 8), Math.random() < 0.5 ? 0 : 30, 0);
+      const day = d.toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" });
+      const time = d.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+      return `${day} at ${time}`;
+    }
+
+    // ---------- "It's a match!" overlay ----------
+
+    function overlayOpen() {
+      return $("matchOverlay").classList.contains("show");
+    }
+
+    function showMatch(job) {
+      // If a match is already on screen, wait in line.
+      if (overlayOpen()) { matchQueue.push(job); return; }
+      $("matchCompany").textContent = job.company;
+      $("matchJob").textContent = job.title;
+      $("matchTime").textContent = job.interview;
+      $("matchOverlay").classList.add("show");
+      $("matchClose").focus();
+    }
+
+    function closeMatch() {
+      $("matchOverlay").classList.remove("show");
+      // Show the next waiting match, if any.
+      if (matchQueue.length) setTimeout(() => showMatch(matchQueue.shift()), 350);
+    }
+
+    // ---------- Toast ----------
+
+    let toastTimer;
+    function showToast(message) {
+      const t = $("toast");
+      t.textContent = message;
+      t.classList.add("show");
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => t.classList.remove("show"), 2500);
+    }
+
+    // ---------- Swiping (works with mouse and touch) ----------
+
+    function enableSwipe(card) {
+      let startX = 0;
+      let dx = 0;
+      let dragging = false;
+      const likeStamp = card.querySelector(".stamp.like");
+      const nopeStamp = card.querySelector(".stamp.nope");
+
+      card.addEventListener("pointerdown", (e) => {
+        if (busy) return;
+        dragging = true;
+        startX = e.clientX;
+        dx = 0;
+        card.setPointerCapture(e.pointerId);   // keep getting moves even off the card
+        card.classList.add("dragging");
+      });
+
+      card.addEventListener("pointermove", (e) => {
+        if (!dragging) return;
+        dx = e.clientX - startX;
+        // Move and tilt the card with the finger.
+        card.style.transform = `translateX(${dx}px) rotate(${dx / 15}deg)`;
+        // Fade in the LIKE / NOPE stamp.
+        likeStamp.style.opacity = Math.max(0, dx / 100);
+        nopeStamp.style.opacity = Math.max(0, -dx / 100);
+      });
+
+      function endDrag() {
+        if (!dragging) return;
+        dragging = false;
+        const threshold = Math.min(100, card.offsetWidth * 0.25);
+        if (dx > threshold) return decide("right");
+        if (dx < -threshold) return decide("left");
+        // Not far enough: snap back to the middle.
+        card.classList.remove("dragging");
+        card.style.transform = "";
+        likeStamp.style.opacity = 0;
+        nopeStamp.style.opacity = 0;
+      }
+
+      card.addEventListener("pointerup", endDrag);
+      // If the browser takes over (e.g. the user scrolls), just snap back.
+      card.addEventListener("pointercancel", () => { dx = 0; endDrag(); });
+    }
+
+    // ---------- Restart ----------
+
+    function restart() {
+      timers.forEach(clearTimeout);   // stop any employer replies still waiting
+      timers = [];
+      matchQueue = [];
+      index = 0;
+      likedCount = 0;
+      matchCount = 0;
+      $("pendingList").innerHTML = "";
+      $("matchList").innerHTML = "";
+      refreshEmptyMessages();
+      renderDeck();
+    }
+
+    // ---------- Buttons and keyboard ----------
+
+    $("passBtn").addEventListener("click", () => decide("left"));
+    $("likeBtn").addEventListener("click", () => decide("right"));
+    $("matchClose").addEventListener("click", closeMatch);
+
+    document.addEventListener("keydown", (e) => {
+      if (overlayOpen()) {
+        if (e.key === "Escape" || e.key === "Enter") { e.preventDefault(); closeMatch(); }
+        return;
+      }
+      if (e.key === "ArrowLeft") decide("left");
+      if (e.key === "ArrowRight") decide("right");
+    });
+
+    // ---------- Start the app ----------
+    refreshEmptyMessages();
+    renderDeck();
+  </script>
+</body>
+</html>
